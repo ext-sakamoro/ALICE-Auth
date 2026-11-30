@@ -53,6 +53,8 @@
 //!   pseudorandom, and their concatenation is a valid 64-byte PRF output.
 //! - **Canonical scalars**: Verifier rejects non-canonical response s ≥ l
 //!   to prevent proof malleability.
+//! - **Strict point validation**: The verifier reads the public key and the commitment as canonical
+//!   encodings of points of the prime-order subgroup other than the identity.
 //! - **Constant-time verification**: Uses `subtle::ConstantTimeEq` to
 //!   prevent timing side-channels.
 //! - **Zeroization**: Secret scalar and nonce are zeroized after use.
@@ -190,6 +192,19 @@ fn hedged_nonce(identity: &Identity, message: &[u8]) -> crate::Result<Scalar> {
 }
 
 // ============================================================================
+// Strict point validation
+// ============================================================================
+
+/// The point `bytes` encodes, when it is the canonical encoding of a point of the prime-order
+/// subgroup other than the identity; `None` for anything else.
+///
+/// Every public key and commitment of [`verify_proof`] and [`verify_batch`] is read here. The proofs of
+/// [`prove`] hold such points only.
+fn strict_point(bytes: &[u8; 32]) -> Option<EdwardsPoint> {
+    CompressedEdwardsY(*bytes).decompress_nist_full()
+}
+
+// ============================================================================
 // Prove / Verify
 // ============================================================================
 
@@ -238,17 +253,19 @@ pub fn prove(identity: &Identity, message: &[u8]) -> crate::Result<SchnorrProof>
 /// where e = BLAKE3(R || P || message).
 ///
 /// Rejects non-canonical response scalars (s ≥ l) to prevent malleability.
+/// Rejects a public key or commitment that is not the canonical encoding of a point of the
+/// prime-order subgroup other than the identity (strict point validation).
 /// Uses constant-time comparison to prevent timing side-channels.
 #[must_use]
 pub fn verify_proof(id: &AliceId, message: &[u8], proof: &SchnorrProof) -> bool {
     // Decompress R
-    let big_r = match CompressedEdwardsY(proof.commitment).decompress() {
+    let big_r = match strict_point(&proof.commitment) {
         Some(p) => p,
         None => return false,
     };
 
     // Decompress P (public key)
-    let big_p = match CompressedEdwardsY(*id.as_bytes()).decompress() {
+    let big_p = match strict_point(id.as_bytes()) {
         Some(p) => p,
         None => return false,
     };
@@ -283,8 +300,10 @@ pub fn verify_proof(id: &AliceId, message: &[u8], proof: &SchnorrProof) -> bool 
 /// Random weights z_i are derived deterministically from all proofs
 /// (no additional RNG calls needed).
 ///
-/// Returns `false` if any proof is invalid. Approximately 2x faster
-/// than individual verification for large batches.
+/// The points are validated as in [`verify_proof`].
+///
+/// Returns `false` if any proof is invalid. Faster than individual verification for
+/// large batches; the validation of each point is not shared between the proofs.
 #[must_use]
 pub fn verify_batch(items: &[(&AliceId, &[u8], &SchnorrProof)]) -> bool {
     if items.is_empty() {
@@ -310,12 +329,12 @@ pub fn verify_batch(items: &[(&AliceId, &[u8], &SchnorrProof)]) -> bool {
 
     for (i, (id, msg, proof)) in items.iter().enumerate() {
         // Decompress R
-        let big_r = match CompressedEdwardsY(proof.commitment).decompress() {
+        let big_r = match strict_point(&proof.commitment) {
             Some(p) => p,
             None => return false,
         };
         // Decompress P
-        let big_p = match CompressedEdwardsY(*id.as_bytes()).decompress() {
+        let big_p = match strict_point(id.as_bytes()) {
             Some(p) => p,
             None => return false,
         };
@@ -386,6 +405,41 @@ fn secret_scalar(identity: &Identity) -> Scalar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_point_reads_canonical_prime_order_points_only() {
+        use curve25519_dalek::constants::{ED25519_BASEPOINT_POINT, EIGHT_TORSION};
+
+        let base = ED25519_BASEPOINT_POINT;
+        assert_eq!(strict_point(&base.compress().0), Some(base));
+        for (i, t) in EIGHT_TORSION.iter().enumerate() {
+            assert_eq!(strict_point(&t.compress().0), None, "small order {i}");
+            let shifted = strict_point(&(base + t).compress().0);
+            assert_eq!(shifted.is_some(), i == 0, "shifted by {i}");
+        }
+        // every non-canonical encoding of a point: y + p for y < 19, and x = 0 with the sign bit. 12 of the 19 y
+        // are on the curve and none of those points is in the prime-order subgroup (orders 1, 4, 2l, 4l, 8l),
+        // so the order check refuses them too
+        let mut decoded = 0;
+        for y in 0..19u8 {
+            for sign in [0, 0x80] {
+                let mut canonical = [0u8; 32];
+                canonical[0] = y;
+                canonical[31] = sign;
+                let mut other = [0xff; 32];
+                other[0] = 0xed + y;
+                other[31] = 0x7f | sign;
+                decoded += usize::from(CompressedEdwardsY(other).decompress().is_some());
+                assert_eq!(strict_point(&canonical), None, "y = {y}");
+                assert_eq!(strict_point(&other), None, "y = {y} + p");
+            }
+        }
+        assert_eq!(decoded, 24);
+        let mut minus_one = [0xff; 32];
+        minus_one[0] = 0xec;
+        assert!(CompressedEdwardsY(minus_one).decompress().is_some());
+        assert_eq!(strict_point(&minus_one), None);
+    }
 
     #[test]
     fn prove_verify_basic() {
