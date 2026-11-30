@@ -11,6 +11,7 @@ use alice_auth::AliceId;
 use curve25519_dalek::constants::EIGHT_TORSION;
 use curve25519_dalek::edwards::EdwardsPoint;
 use curve25519_dalek::scalar::Scalar;
+use std::io::Write;
 
 /// The answer of `verify_proof` and of `verify_batch` on the proof twice
 fn answers(id: &AliceId, msg: &[u8], proof: &SchnorrProof) -> (bool, bool) {
@@ -82,11 +83,15 @@ fn no_edge_encoding_is_accepted_and_the_two_verifications_agree() {
     assert_eq!((pairs, accepted, disagree), (100, 0, 0));
 }
 
-/// (accepted by `verify_proof`, accepted by `verify_batch`, disagreements) over 2000 proofs made with the
-/// secret, the key and / or the commitment shifted by a point of small order
+/// Proofs made per row
+const PROOFS: u64 = 2000;
+
+/// (accepted by `verify_proof`, accepted by `verify_batch`, disagreements) over [`PROOFS`] proofs made with the
+/// secret, the key and / or the commitment shifted by a point of small order. The number of proofs compared is
+/// asserted, and written to the standard error itself (which the test harness does not capture)
 fn shifted(shift_key: bool, shift_commitment: bool) -> (usize, usize, usize) {
-    let (mut one, mut many, mut disagree) = (0, 0, 0);
-    for i in 0..2000u64 {
+    let (mut one, mut many, mut disagree, mut compared) = (0, 0, 0, 0u64);
+    for i in 0..PROOFS {
         let x = Scalar::from(1_000 + i % 7);
         let r = Scalar::from(5_000_000 + i);
         let shift = EIGHT_TORSION[1 + usize::try_from(i % 7).unwrap()];
@@ -107,7 +112,13 @@ fn shifted(shift_key: bool, shift_commitment: bool) -> (usize, usize, usize) {
         one += usize::from(single);
         many += usize::from(batch);
         disagree += usize::from(single != batch);
+        compared += 1;
     }
+    assert_eq!(compared, 2000);
+    let line = format!(
+        "nizk_strict_points: {compared} proofs compared (key {shift_key}, commitment {shift_commitment})\n"
+    );
+    std::io::stderr().write_all(line.as_bytes()).unwrap();
     (one, many, disagree)
 }
 

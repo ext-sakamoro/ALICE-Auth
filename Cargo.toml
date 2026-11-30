@@ -43,6 +43,14 @@ pyo3 = { version = "0.27", features = ["extension-module"], optional = true }
 alice-crypto = { git = "https://github.com/ext-sakamoro/ALICE-Crypto", branch = "main", version = "0.7", optional = true, default-features = false, features = ["std-base", "hash", "aead"] }
 curve25519-dalek = { version = "5.1", default-features = false, optional = true, features = ["zeroize", "alloc"] }
 
+# the curve arithmetic of the dev / test builds, optimised: thousands of proofs are verified in tests/nizk_strict_points.rs
+# (overflow checks and debug assertions stay as in the dev profile, for this crate and for these)
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.subtle]
+opt-level = 3
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
