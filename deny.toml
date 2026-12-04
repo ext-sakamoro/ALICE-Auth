@@ -7,7 +7,7 @@
 # alice-crypto は ALICE-Crypto の git の 40 桁の rev で取る (LicenseRef-Proprietary、下の exceptions)
 
 [graph]
-all-features = false
+all-features = true
 no-default-features = false
 
 [output]
@@ -20,13 +20,10 @@ feature-depth = 1
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 version = 2
+unmaintained = "all"
+unused-ignored-advisory = "deny"
 yanked = "deny"
 ignore = [
-    "RUSTSEC-2024-0436",  # paste unmaintained
-    "RUSTSEC-2025-0141",  # bincode 1.x unmaintained
-    "RUSTSEC-2026-0192",  # ttf-parser unmaintained
-    "RUSTSEC-2026-0204",  # crossbeam-epoch (safety keep, should be fixed by cargo update)
-    "RUSTSEC-2025-0020",  # pyo3 PyString::from_object buffer overflow (transitive)
     "RUSTSEC-2026-0176",  # pyo3 nth/nth_back OOB (0.29 で fix)
     "RUSTSEC-2026-0177",  # pyo3 PyCFunction::new_closure Sync 欠落 (0.29 で fix)
 ]
