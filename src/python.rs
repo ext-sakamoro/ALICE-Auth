@@ -93,7 +93,7 @@ impl PyIdentity {
 // ============================================================================
 
 /// Public identity (Ed25519 public key, 32 bytes).
-#[pyclass(name = "AliceId")]
+#[pyclass(name = "AliceId", from_py_object)]
 #[derive(Clone)]
 pub struct PyAliceId {
     pub(crate) inner: AliceId,
