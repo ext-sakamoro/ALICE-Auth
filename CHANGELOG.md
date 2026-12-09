@@ -5,6 +5,7 @@ All notable changes to ALICE-Auth will be documented in this file.
 ## [Unreleased]
 
 ### Security
+- serde / serde_core / serde_derive を 1.0.229 から 1.0.230 へ (1.0.229 が取り下げられた、Cargo.lock、他の依存は動かしていない)
 - pyo3 を 0.27 から 0.29 に上げた (python feature): RUSTSEC-2026-0176 (`nth` / `nth_back` の範囲外読み出し) と RUSTSEC-2026-0177 (`PyCFunction::new_closure` の Sync 欠落) は 0.29.0 で直っている deny.toml の 2 件の ignore を外した
 - **破壊的変更:** nizk の検証 (`verify_proof` / `verify_batch`、C ABI と Python も同じ経路) は公開鍵と commitment を strict に読む (strict point validation: 素数位数の部分群の、単位元でない点の正規の符号化だけ、1 つの関数 `strict_point` を両方の検証が使う) `prove` の証明はすべてこの点だけを持つので変わらず通る 費用: 点 1 つの読み取りが約 3 µs から約 31 µs に、`verify_proof` は約 79 µs から約 123 µs に、`verify_batch` (64 件) は証明 1 つあたり約 20 µs から約 76 µs に (release、arm64、負荷平均は約 20、まとめての検証は 1 件ずつの約 1.6 倍の速さ) 試験 `tests/nizk_strict_points.rs` 4 本と単体 1 本、記録した証明 (`tests/golden.rs`) はそのまま通る
 - 依存: ed25519-dalek 3 / curve25519-dalek 5.1 に上げる (RUSTSEC-2026-0620、以前の curve25519-dalek 4.1.3 は lock から消える) alice-crypto は使う module の feature だけを取る (`std-base` / `hash` / `aead`、以前は `std` = 全 module で、使わない x25519 が curve25519-dalek 4 を引いていた、commit は動かさない) 公開 API は変わらない 署名・鍵・証明の検証の bytes は変わらない: 試験 `tests/golden.rs` (RFC 8032 7.1 TEST 1-3 の鍵と署名、以前の版で記録した 3 鍵 × 3 文の署名 9 件と証明 9 件、証明の 512 bit を 1 つずつ変えるとすべて拒む) は以前の版で書いて通し、上げた後も同じ 変異 4 件 (署名する文を半分に・challenge の label・検証の符号・batch の重み) はすべて red
